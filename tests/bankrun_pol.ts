@@ -550,4 +550,41 @@ describe("soladrome — bankrun (protocol-owned liquidity)", () => {
       "PolInvalidRoute"
     );
   });
+
+  it("P-7 ☢️ only the authority opens a pool holding SOLA; other pairs stay permissionless", async () => {
+    const stranger = Keypair.generate();
+    await send([SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: stranger.publicKey, lamports: 1_000_000_000 })]);
+    const other = await newMint(6);
+    const ixFor = async (one: PublicKey, two: PublicKey) => {
+      const [mintA, mintB] = Buffer.compare(one.toBuffer(), two.toBuffer()) <= 0 ? [one, two] : [two, one];
+      const key = pda([Buffer.from("amm_pool"), mintA.toBuffer(), mintB.toBuffer()]);
+      return program.methods
+        .createPool(30, 2_000)
+        .accounts({
+          creator: stranger.publicKey,
+          protocolState: statePda,
+          tokenAMint: mintA,
+          tokenBMint: mintB,
+          pool: key,
+          lpMint: pda([Buffer.from("lp_mint"), key.toBuffer()]),
+          tokenAVault: pda([Buffer.from("vault_a"), key.toBuffer()]),
+          tokenBVault: pda([Buffer.from("vault_b"), key.toBuffer()]),
+          tokenProgram: TOKEN_PROGRAM_ID,
+          systemProgram: SystemProgram.programId,
+          rent: SYSVAR_RENT_PUBKEY,
+          tokenAProgram: TOKEN_PROGRAM_ID,
+          tokenBProgram: TOKEN_PROGRAM_ID,
+        } as any)
+        .instruction();
+    };
+    // SOLA against a mint no pool holds yet: refused for anyone but the authority.
+    await expectError(send([await ixFor(solaM, other)], [stranger]), "Unauthorized");
+    // The same stranger still opens a pair without SOLA.
+    await send([await ixFor(other, usdcMint)], [stranger]);
+    const opened = pda([
+      Buffer.from("amm_pool"),
+      ...(Buffer.compare(other.toBuffer(), usdcMint.toBuffer()) <= 0 ? [other, usdcMint] : [usdcMint, other]).map((m) => m.toBuffer()),
+    ]);
+    assert.isNotNull(await context.banksClient.getAccount(opened));
+  });
 });

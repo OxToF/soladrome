@@ -432,6 +432,19 @@ pub fn create_pool(ctx: Context<CreatePool>, fee_rate: u16, protocol_fee_bps: u1
         SoladromeError::InvalidPoolTokens
     );
 
+    // A pool holding SOLA is opened by the authority only (2026-11-29). The pool PDA is one per
+    // pair and `init`, so whoever opens it first fixes its fee rate and protocol share for life
+    // and sets its first price. Left permissionless, anyone could take SOLA/USDC or SOLA/SOL
+    // before the protocol does, and open SOLA against any other mint to split its liquidity.
+    let state = &ctx.accounts.protocol_state;
+    if mint_a_key == state.sola_mint || mint_b_key == state.sola_mint {
+        require_keys_eq!(
+            ctx.accounts.creator.key(),
+            state.authority,
+            SoladromeError::Unauthorized
+        );
+    }
+
     let pool = &mut ctx.accounts.pool;
     pool.token_a_mint = mint_a_key;
     pool.token_b_mint = mint_b_key;
