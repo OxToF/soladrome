@@ -86,13 +86,13 @@ pub struct ProtocolState {
 
     // ── Phase gating (private mainnet launch) ───────────────────────────────
     // Packed into the remaining spare bytes of this singleton — no realloc.
-    // All default `false` at `initialize`. Two-stage launch:
-    //   Stage 1 (partner-only window): authority enables lp/bribes/voting for
-    //     founding partners; the bonding curve stays CLOSED (`curve_enabled`
-    //     false) so nobody can front-run the bottom of the monotonic curve
-    //     before the public open + airdrop.
-    //   Stage 2 (public open): authority flips `curve_enabled` — curve opening,
-    //     TGE and airdrop distribution happen as one event.
+    // All default `false` at `initialize`. Two-phase launch (2026-11-20):
+    //   Phase 1 (TGE): authority enables lp/bribes/voting/curve — SOLA, floor,
+    //     staking, borrowing, AMM, votes and bribes go live; `exercise_enabled`
+    //     and `emissions_enabled` stay false (no oSOLA emission, no exercise,
+    //     no POL) until the emissions group has had its own audit.
+    //   Phase 2 (Genesis): authority flips exercise + emissions, after arming
+    //     the exercise fee; points become the oSOLA airdrop.
     /// Gates `create_pool` — no permissionless AMM pool can be created while false.
     pub lp_enabled: bool,
     /// Gates `deposit_bribe` and `partner_deposit_bribe`.
