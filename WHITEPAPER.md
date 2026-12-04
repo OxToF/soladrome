@@ -126,7 +126,7 @@ premium      = net - sola_out           # above the floor → market_reserve
 
 The split ensures the floor backing is always maintained regardless of curve position.
 
-`buy_sola` is additionally gated by the `curve_enabled` phase flag: the curve stays closed until the launch and opens with it, together with the TGE and airdrop (see §14.3). `sell_sola` is never gated.
+`buy_sola` is additionally gated by the `curve_enabled` phase flag: the curve stays closed until the launch and opens with it at the TGE, phase 1 (see §14.3). `sell_sola` is never gated.
 
 ### 3.3 Sell Mechanics (`sell_sola`)
 
@@ -280,7 +280,7 @@ Used sparingly — a handful of individuals, small amounts. Amounts are set per 
 
 The 1,750,000-token ecosystem budget is **not minted as SOLA**. It is issued exclusively as **oSOLA** through `distribute_o_sola`, with the cumulative total enforced on-chain by `ProtocolState.ecosystem_o_sola_minted` — the program refuses any distribution that would exceed `ECOSYSTEM_TOTAL` (`EcosystemBudgetExceeded`). Split settled 2026-08-26, in oSOLA (matches the public breakdown), replacing the
 50 / 25 / 12.5 / 12.5 percentages that predated the move to oSOLA:
-- **200,000:** Genesis airdrop to devnet testers, at TGE
+- **200,000:** Genesis airdrop to devnet testers, in oSOLA at Genesis (phase 2)
 - **750,000:** Farm points, pre-TGE LP
 - **800,000:** Reserve, unallocated
 
@@ -503,7 +503,7 @@ A configurable fraction (`pol_split_bps`, max 50%) of `market_vault` fees is div
 
 ### 11.2 Deployment (`deploy_pol`)
 
-Two-phase atomic operation, on any SOLA pool whose other side is USDC, SOL or an approved LST (SOLA/SOL at launch; SOLA/mSOL or SOLA/jitoSOL with an LST partner):
+Two-phase atomic operation, on any SOLA pool whose other side is USDC, SOL or an approved LST (SOLA/SOL at Genesis; SOLA/mSOL or SOLA/jitoSOL with an LST partner):
 1. Buy SOLA via bonding curve using POL USDC → SOLA lands in `pol_sola_ata`
 2. Add SOLA + the counter-asset as liquidity to that pool → LP tokens held permanently in that pool's `pol_lp_vault`
 
@@ -599,11 +599,11 @@ Mainnet launches as one event, with six independent feature flags on `ProtocolSt
 | `voting_enabled` | `vote_gauge`, `replay_vote`, `burn_o_sola_for_votes` |
 | `exercise_enabled` | `exercise_o_sola`, `flash_arbitrage` |
 | `curve_enabled` | `buy_sola` |
-| `emissions_enabled` | `emit_pool_rewards` (epoch/gauge emission) **and** the continuous oSOLA stream (`continuous_active`) — master switch for all emission |
+| `emissions_enabled` | `emit_pool_rewards` (epoch/gauge emission), the continuous oSOLA stream (`continuous_active`), `collect_to_pol` / `pol_swap` / `deploy_pol`, `set_auto_compound_lp` and `route_into_lp` — master switch for all emission and everything that spends it |
 
-**One launch (decided 2026-10-08).** Every flag is armed in the same event: the curve opens, oSOLA exercise opens, emissions start, and the TGE and on-chain airdrop happen in the same window — so nobody gets a window to buy the cheapest SOLA ahead of the community allocation. The exercise fee is armed before the exercise flag, never after. Launch pools: oSOLA/USDC, SOLA/SOL (SOLA/LST with an LST partner) seeded through protocol-owned liquidity, and xStock/USDC pools, all emitting from the first epoch.
+**Two phases (decided 2026-11-20).** Phase 1, the TGE, arms `lp`, `bribes`, `voting` and `curve`: SOLA, the floor vault, staking, borrowing, the AMM, votes and bribes are live, and votes direct the bribes and non-USDC protocol fees of each pool from the first epoch. `exercise` and `emissions` stay off, and with them protocol-owned liquidity, oSOLA-to-LP orders and the LP leg of strategies, which `emissions_enabled` also gates. Phase 2, Genesis, arms them once the emissions group has had its own audit: the exercise fee is armed before the exercise flag, never after; points are converted into an oSOLA airdrop; protocol-owned SOLA/SOL (or SOLA/LST) liquidity and an oSOLA/USDC pool are seeded.
 
-An earlier plan (2026-07) opened mainnet in two stages, a partner-only window with the curve, exercise and emissions closed, then a public open. It existed to shrink the audit scope; with a single full-scope audit covering every flag, including the per-epoch emission cycle (§10.3), there is nothing left to stage.
+A runtime flag does not take code out of the binary, so the launch audit also checks that every phase-2 entry point refuses while its flag is off. The single launch decided on 2026-10-08 assumed a single full-scope audit; the audit is now two engagements on the frozen tag `audit-2026-11-22`.
 
 As with the emergency pause, gating applies to entry paths only. `sell_sola` (selling back to the protocol, never below the floor) and every other exit path are never gated by any phase flag.
 
@@ -719,11 +719,12 @@ Complete list of on-chain instructions (program ID: `DgD37Vjs8ozzBwZnfsNEDQNw1SE
 | Strategic allocations | ✅ Complete | Founder vesting, contributor system, partner auto-lock system |
 | In-app bridge (SODAX) | ✅ Live (mainnet) | USDC, USDT, SODA between Solana and 9 EVM chains incl. Robinhood Chain (USDG ↔ USDC); wAERO / wVELO remain accepted as bribes (Wormhole Portal) |
 | MLCB DAO partnership | In progress | MLCB building an SPL OFT of fBOMB — their entry path to Solana, with Soladrome as the venue; terms finalized around mainnet (§8.3) |
-| Mainnet launch | Upcoming | One event: curve, exercise and emissions open together with the TGE and the on-chain airdrop; oSOLA/USDC, SOLA/SOL and xStock/USDC pools seeded and emitting (§14.3) |
+| Mainnet phase 1 (TGE) | Upcoming | After the launch audit (mission 1): curve, staking, borrowing, AMM, votes, bribes and partner deals; exercise and emissions off (§14.3) |
+| Mainnet phase 2 (Genesis) | Upcoming | After the emissions audit (mission 2): exercise and emissions on, oSOLA airdrop from points, protocol-owned SOLA/SOL and oSOLA/USDC liquidity (§14.3) |
 | Cross-chain bribe bridge | In development | LayerZero V2 EVM→Solana bribe routing; testnet contracts deployed, endpoint-level DVN verification in progress (soladrome-bridge repo) |
 | wSOLA outbound | Roadmap | SOLA → EVM (floor-backed) → wSOLA pairs on Aerodrome / Velodrome (§8.4) |
 | Partner onboarding | Upcoming | Closed deal: escrowed bribes + LP locked for the term → fixed hiSOLA bag, credited per covered epoch, locked for life (§7.2) |
-| Community airdrop | Upcoming | 200k SOLA Genesis Airdrop, distributed on-chain at TGE (no manual claim), sybil-filtered devnet testers |
+| Community airdrop | Upcoming | 200k oSOLA Genesis Airdrop, distributed on-chain at Genesis (no manual claim), sybil-filtered devnet testers |
 | Audit | Pre-mainnet | Independent security audit — blocking prerequisite before mainnet deploy; quotes in hand |
 | Jito partnership | In discussion | jitoSOL-SOL pool + gauge integration |
 | Marinade partnership | In discussion | mSOL-SOL pool + bribe program |
@@ -775,7 +776,7 @@ Soladrome's novel contribution is the combination of a **guaranteed floor-price 
 | Team | hiSOLA | 250,000 | None | Lifetime ve-lock (votes as ordinary user, earns fees) | None | `mint_ecosystem_allocation` |
 | Protocol partners | hiSOLA | fixed per deal ($100K → 10,000 … $1M → 70,000) | None | Credited per epoch of LP locked in escrow, then locked for life | None | `crank_partner_epoch` |
 | Contributors | hiSOLA + oSOLA | small, per-wallet (≤ 100,000 each, cumulative) | None | hiSOLA lifetime ve-lock + oSOLA, claimed at launch | None | `claim_contributor_hi_sola` |
-| Genesis airdrop | oSOLA | 200,000 | None | Claim at TGE — exercise pays 1 USDC to floor | None | `distribute_o_sola` (capped) |
+| Genesis airdrop | oSOLA | 200,000 | None | Distributed at Genesis — exercise pays 1 USDC to floor | None | `distribute_o_sola` (capped) |
 | Farm points | oSOLA | 750,000 | None | Pre-TGE LP — exercise pays 1 USDC to floor | None | `distribute_o_sola` (capped) |
 | Reserve | oSOLA | 800,000 | None | Unallocated — exercise pays 1 USDC to floor | None | `distribute_o_sola` (capped) |
 
