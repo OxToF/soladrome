@@ -137,7 +137,7 @@ that reaches circulation through this budget is financed the moment it exists.
 
 | Envelope | Amount | Notes |
 |---|---|---|
-| Genesis airdrop | 200,000 | Devnet testers, at TGE |
+| Genesis airdrop | 200,000 | Devnet testers, in oSOLA at Genesis (phase 2) |
 | Farm points | 750,000 | Pre-TGE LP |
 | Reserve | 800,000 | Unallocated, V2 |
 

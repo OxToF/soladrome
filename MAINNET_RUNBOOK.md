@@ -30,7 +30,7 @@ Consolidated from prior session notes; already-shipped items kept for the record
 - [x] **Phase gating flags** (`lp_enabled` / `bribes_enabled` / `voting_enabled` / `exercise_enabled` / `curve_enabled` / `emissions_enabled` + `set_phase_flags`) — flags 1–5 coded 2026-07-08; **`emissions_enabled` added 2026-07-24** (6th flag, master switch for ALL oSOLA emission — gates `emit_pool_rewards` AND the continuous stream via `continuous_active`; makes "emission dormant" explicit rather than inferred from the transitive no-votes coupling, so the untested per-epoch cycle stays descoped from the launch audit → reviewed pre-Genesis). Local only (not built/deployed/pushed by explicit founder decision). All default `false`; `curve_enabled` gates `buy_sola`; `flash_arbitrage` honors `exercise_enabled`; `voting_enabled` gates `vote_gauge` **and** `replay_vote` + `burn_o_sola_for_votes`. **IDL rebuilt + copied to `app/lib/soladrome.json` 2026-07-24** (`set_phase_flags` signature grew to 6 args; `ProtocolState::LEN` stays 416 — bool carved from spare bytes, `cargo check` clean, no realloc/migration).
   - ⚠️ **Post-upgrade flag-flip is MANDATORY — the upgrade bricks entry paths otherwise.** The six flags are written only in `initialize` (one-time, already ran on the live devnet `ProtocolState`). After `solana program deploy` the existing account's spare bytes read `false`, so `buy_sola` / `create_pool` / `exercise_o_sola` / `deposit_bribe` / `vote_gauge` / `replay_vote` / `burn_o_sola_for_votes` / `flash_arbitrage` all revert `FeatureDisabled` **and both emission paths (`emit_pool_rewards` + the continuous stream) stay dormant** until the authority calls `set_phase_flags`. There is no migration in `initialize` for the already-initialized singleton.
     - **Devnet (keep tester flow alive):** immediately after deploy run `yarn ts-node scripts/set_phase_flags.ts` (enables all six, emission included — otherwise devnet oSOLA emission dies after the upgrade). Verify the printed `post-state` shows all `true`.
-    - **Mainnet (re-decided 2026-10-08, see §3b — one launch, no stages):** at go-live, **after** `scripts/set_exercise_fee.ts 1000`, run `scripts/set_phase_flags.ts lp bribes voting curve exercise emissions` — the curve, exercise and emissions all open at launch, as one event with TGE + airdrop. ~~`emissions` stays `false` until the per-epoch emission cycle (Finding A) is audited pre-Genesis~~ — superseded: the launch follows the single full-scope audit, which covers that cycle (bankrun harness written since, 11 cases). Never run the enable-all form on mainnet without the fee armed first.
+    - **Mainnet (re-decided 2026-11-20, see §3b — two phases):** at the TGE run `scripts/set_phase_flags.ts lp bribes voting curve` — `exercise` and `emissions` stay `false` until the emissions engagement (mission 2, 24 instructions) has been audited. At Genesis, **after** `scripts/set_exercise_fee.ts 1000`, add `exercise emissions`. ~~One launch, everything on (2026-10-08)~~ — superseded: the audit is split in two engagements (tag `audit-2026-11-22`). Never flip `exercise` on mainnet without the fee armed first.
 - [ ] **`OSOLA_EMISSION_PER_SEC` / continuous emission rate** — calibrate at mainnet deploy time (devnet value is a high test rate, not a mainnet number)
 - [x] **Founder unstake lock** — ✅ **solved structurally 2026-07-17, no vesting-aware check needed.** `claim_founder_hi_sola` now mints the 7M straight into the founder's `ve_lock_vault` (the `claim_partner_allocation` pattern), so the hiSOLA never reaches a wallet: `unstake_hi_sola` has nothing to act on and the unstake→SOLA→sell bypass is unreachable rather than merely checked. `unlock_hi_sola` additionally rejects `FOUNDER_WALLET` outright (locked for life). Two further consequences fall out for free: the 7M stay out of `total_hi_sola`, so the reserve **captures no protocol fees** (it was on track for ~89% of them), and the wallet balance stays 0, so `borrow_usdc` is blind to it and the 20% `founder_borrow_usdc` cap **stops being bypassable via the uncapped sibling instruction**. Liquidity remains available through `borrow_against_locked` (20%, open to any ve-locker). Covered by tests — see §2c.
 - [x] **`collect_to_pol` over-credits stakers — fee-accounting solvency bug** — ✅ **FIXED 2026-07-18 in commit `3b32b03`** (shipped alongside the ve escrow work; this line said "NOT fixed" until 2026-08-05, which was simply stale — the code had been correct for two and a half weeks). The bug: the accumulator advanced on the **full** `market_balance` and only then transferred `amount` out, so `fees_per_hi_sola` promised more than `market_vault` held and `claim_fees` / `stake_sola` reverted with a raw SPL "insufficient funds" once cumulative POL collections exceeded the unclaimed remainder. **The fix** ([pol.rs:66](programs/soladrome/src/pol.rs)) advances on `market_balance - amount`, plus a solvency guard the original analysis did not propose: `require!(market_balance - amount >= last_market_vault_balance)`. That guard settles the economic question that was left open here — **POL is junior to fees already credited and senior only within the fresh, uncredited growth**. It can never skim a USDC a staker has been promised. Operational consequence: `collect_to_pol` **reverts** when there is no uncredited growth (e.g. right after a `stake_sola` or `claim_fees` advanced the accumulator to the full balance), so POL collection is opportunistic, not schedulable. Test hardened to collect **100% of the uncredited growth** — the worst case — instead of the ~10% that used to mask it.
@@ -137,22 +137,17 @@ verify a transaction actually lands on-chain before concluding anything is broke
 - `NEXT_PUBLIC_RPC_URL` → mainnet RPC (MWA cluster derivation follows automatically, see [[project-soladrome]])
 - IDL rebuild + copy to `app/lib/soladrome.json` after any contract change before deploy (see [[feedback-anchor-idl-rebuild]])
 
-## 3b. Launch sequence — ONE launch, everything on (decided 2026-10-08)
+## 3b. Launch sequence — two phases: TGE, then Genesis (decided 2026-11-20)
 
-**Re-decided 2026-10-08: no stages.** The July plan (2026-07-08) opened mainnet in two stages — a
-partner-only window with the curve, exercise and emissions closed, then a public open. That split
-existed to **reduce the audit scope**: the gated code could be reviewed later. It stopped serving
-that purpose once the audit became a single full-scope review (2026-08-04), and the reasons behind
-each closed gate are gone: the curve sells both ways and the launch includes a SOLA/SOL pool (§4a),
-which cannot be seeded without SOLA from the curve; exercise funds the floor itself; the per-epoch
-emission cycle is inside the full-scope audit. **Everything opens at launch, as one event.**
+**Re-decided 2026-11-20.** The single launch of 2026-10-08 assumed one full-scope audit. The audit is
+now two engagements on the frozen tag `audit-2026-11-22` (see `soladrome-audit/SCOPE.md`): mission 1,
+the launch scope (48 instructions), and mission 2, the emissions group (24 instructions: emissions,
+exercise, `flash_arbitrage`, auto-compound, LP orders and strategies, POL, `distribute_o_sola`). A
+runtime flag does not take code out of the binary, so mission 1 also proves that every mission-2
+entry point refuses while its flag is off (SCOPE.md §11). Since PR #72, `collect_to_pol` / `pol_swap` /
+`deploy_pol`, `set_auto_compound_lp` and `route_into_lp` are refused while `emissions_enabled` is false.
 
-**Prerequisites, done and audited before the launch event:**
-- `deploy_pol` retargeted from SOLA/USDC to the SOLA/SOL (or SOLA/LST) pool (§4a) — coded 2026-10-08.
-- The xStock pools (xStock/USDC) ready to open, with their `rewards_enabled` decided.
-- Partner registrations (`register_partner`) for every signed founding partner.
-
-**The launch (one event, TGE):**
+**Phase 1 — TGE (after mission 1):**
 1. `initialize` → `transfer_authority` to Squads vault.
    ☢️ **Since 2026-10-29 `initialize` must be signed by the program's UPGRADE AUTHORITY**
    (`require_upgrade_authority`, admin.rs), which closes the window in which anyone could
@@ -161,21 +156,22 @@ emission cycle is inside the full-scope audit. **Everything opens at launch, as 
    hand the upgrade authority to Squads. Moving it first makes `initialize` fail `Unauthorized`.
    The quote mint must have 6 decimals (`mint::decimals = 6`) — mainnet USDC does.
 2. `register_partner` for each signed founding partner.
-3. ☢️ **`scripts/set_exercise_fee.ts 1000` FIRST — before any exercise flip, never after.**
+3. `set_phase_flags(lp, bribes, voting, curve = true; exercise, emissions = false)`. The curve opens:
+   SOLA, the floor vault, staking and borrowing (never gated) are live. Votes direct bribes and the
+   non-USDC protocol fees of each pool (`collect_pool_fees`) from the first epoch.
+4. No protocol-owned liquidity, so no SOLA pool seeded by the protocol. The points season runs off-chain.
+   The meme-contest payout lands in SOLA at the TGE (§2).
+
+**Phase 2 — Genesis (after mission 2):**
+1. ☢️ **`scripts/set_exercise_fee.ts 1000` FIRST — before the exercise flip, never after.**
    `exercise_fee_bps` is written only by `initialize`, so a singleton that predates the field reads
    it as **0**: no fee, silently. Verify with `--check` before and read back `exerciseFeeBps` after.
-4. `set_phase_flags(lp, bribes, voting, curve, exercise, emissions = true)` — **in the same window
-   as the Genesis Airdrop distribution (§2)**: curve opening = TGE = airdrop. That simultaneity is
-   what replaces the July anti-sniper reason for keeping the curve closed: nobody gets a window to
-   buy the cheapest SOLA before the community receives its allocation.
-5. Seed the launch pools (§4a): **oSOLA/USDC**, **SOLA/SOL** (SOLA/LST if a partnership is signed)
-   through the retargeted `deploy_pol`, and the **xStock/USDC** pools.
-6. `rewards_enabled = true` on those pools — **emissions from the first epoch**.
+2. `set_phase_flags(..., exercise, emissions = true)` — the emission decay clock restarts here.
+3. Points converted into the oSOLA airdrop (`distribute_o_sola`, Farm points envelope).
+4. `initialize_pol`, then seed SOLA/SOL (SOLA/LST if a partnership is signed) through `deploy_pol`,
+   and the oSOLA/USDC pool (§4a); `rewards_enabled = true` on the pools that emit.
 
-Exercise at launch is sound: every exercise pays 1 USDC into the floor, so it funds the floor itself
-rather than waiting on curve buys. While the curve sits at 1.00 the gain, and the fee, are zero.
-
-> **Why the order cannot be reversed, in one line:** the flip is what makes the fee collectable, so a fee armed after the flip is a fee that was never charged on everything exercised in between. On mainnet that gap sits next to the curve opening, the TGE and the airdrop, i.e. the busiest window of the launch and the one with the most oSOLA in circulation.
+> **Why the fee comes before the flip, in one line:** the flip is what makes the fee collectable, so a fee armed after the flip is a fee that was never charged on everything exercised in between.
 
 **Hard rules:**
 - **Fix the launch date in advance**, announce it publicly, and hold it even if a partner isn't ready — the date must not depend on partner velocity (fBOMB lesson). A partner who misses it joins after.

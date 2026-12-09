@@ -6,6 +6,19 @@ file is the one to trust, and the other file is the one to fix.
 **Last measured: 2026-09-24.** Every figure below was read from the tree or the chain on that
 date, not carried forward from a previous note.
 
+☢️ **2026-12-05 — current state, read this first.** The audit target is the tag
+**`audit-2026-11-22`** (`017f217`, devnet upgraded to it on 2026-11-22): 72 instructions, 80
+error variants, 682 account parameters, 25 account types; tests 159 bankrun · 91 cargo unit · 36
+validator. The audit is two engagements: mission 1, the launch scope (48 instructions, ~6 400
+lines), and mission 2, the emissions group (24 instructions, ~3 070 lines). The launch is two
+phases (MAINNET_RUNBOOK §3b, WHITEPAPER §14.3): TGE with `exercise`/`emissions` off, then Genesis.
+Since November: only financed stake borrows (PR #68), partners sign a closed deal against LP in
+escrow (PR #68), founder oSOLA claims are capped at 20 % of the SOLA bought on the curve and
+non-USDC pool fees go to the pool's voters (PR #69), a 500K founder fee tranche and fee floors on
+`create_pool` (PR #71), POL and LP orders gated by `emissions_enabled` (PR #72), nine review
+findings fixed (PR #73). The table below is
+from 2026-10-09 and is kept for history.
+
 ☢️ **THE DEVNET BINARY NO LONGER MATCHES THE AUDIT TAG. Since 2026-09-21 it never will again.**
 Until that date the two were the same artefact, and this file said so. Standing compound orders
 added four instructions and one account type, and devnet was upgraded to carry them — a
@@ -57,7 +70,7 @@ against it before it is handed over.
 
 | | |
 |---|---|
-| Audit tag | **`audit-2026-09-01`** — the tree handed to the auditor, and **no longer what devnet runs** |
+| Audit tag | **`audit-2026-11-22`** (`017f217`) since 2026-11-22 — what devnet runs. Earlier: `audit-2026-09-01` |
 | Previous tag | `audit-2026-08-30b`, a verified **ancestor** of the audit tag |
 | Branch | `main` — one trunk, and the deployed tree |
 | Program id (devnet) | `DgD37Vjs8ozzBwZnfsNEDQNw1SEsgBTr2TXfBdsrgXpe` |
