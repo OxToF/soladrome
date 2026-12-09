@@ -1,0 +1,5 @@
+name = "soladrome-floor"
+defaultTargets = ["SoladromeFloor"]
+
+[[lean_lib]]
+name = "SoladromeFloor"
