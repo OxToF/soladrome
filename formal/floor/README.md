@@ -51,7 +51,7 @@ premium 0, the mirror of the lift at the bottom of `curve_sell`. Proved:
   were transcribed line for line (`SoladromeFloor/Model.lean` says how each Rust construct maps).
   CI pins the source the model was read against:
 
-  MODELLED_MATH_RS_SHA256=51dbc10aee012d3d9bcdf36e1257b4b45ce7815bea1ffc18afae0a974be91e23
+  MODELLED_MATH_RS_SHA256=3db3f874e2191463e1223b9e5941e94718f9b592829a161dfed72270da20f38c
 
   When `math.rs` changes, the `lean-floor` job fails until someone re-reads the model against
   it and updates this hash.

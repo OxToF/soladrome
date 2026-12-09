@@ -373,7 +373,10 @@ mod tests {
     #[test]
     fn no_buy_is_refused_near_the_floor_and_none_pays_below_it() {
         let k = init_k();
-        for (vu, vs) in [(INIT_VIRTUAL_USDC, INIT_VIRTUAL_SOLA), (1_000_000_000_002, 999_999_999_999)] {
+        for (vu, vs) in [
+            (INIT_VIRTUAL_USDC, INIT_VIRTUAL_SOLA),
+            (1_000_000_000_002, 999_999_999_999),
+        ] {
             for usdc_in in 1..=2_000u64 {
                 let q = curve_buy(vu, vs, k, usdc_in, 100).unwrap();
                 assert!(q.sola_out <= usdc_in - q.fee);
