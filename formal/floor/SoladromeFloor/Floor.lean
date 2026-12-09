@@ -17,7 +17,8 @@ What holds for **every** input, not the inputs a test happens to try:
 * `reachable_invariant` — from `initialize`, any sequence of buys and sells keeps
   `vs ≤ I` and `vu + vs ≥ 2 · I`.
 
-And one thing that is **not** true, shown on a concrete trace: `small_buy_reverts`.
+* `buy_not_refused_by_floor` — the floor check never refuses a buy; `small_buy_goes_through`
+  replays the trace that used to revert.
 -/
 
 namespace Soladrome
@@ -62,14 +63,26 @@ theorem buy_accounting {vu vs k usdcIn feeBps : Nat} {r : CurveBuy}
   · contradiction
   · split at h
     · contradiction
-    · rename_i out _
+    · rename_i quoted _
       split at h
       · contradiction
       · split at h
         · contradiction
-        · split at h
-          · contradiction
-          · cases h; simp only; omega
+        · cases h; simp only [Nat.min_def]; split <;> omega
+
+/-- The floor check never refuses a buy: once the curve quotes a price and the reserves fit
+    in `u64`, the purchase goes through. (Before the `.min(net)` cap it did not:
+    `small_buy_reverts` in git history, now `small_buy_goes_through` below.) -/
+theorem buy_not_refused_by_floor {vu vs k usdcIn feeBps quoted : Nat}
+    (hfee : (usdcIn * feeBps / 10_000) % U64 ≤ usdcIn)
+    (hq : solaOut vu vs k (usdcIn - (usdcIn * feeBps / 10_000) % U64) = some quoted)
+    (hvu : vu + (usdcIn - (usdcIn * feeBps / 10_000) % U64) < U64)
+    (hvs : quoted ≤ vs) :
+    (curveBuy vu vs k usdcIn feeBps).isSome := by
+  unfold curveBuy
+  simp only [hq]
+  rw [if_neg (by omega), if_neg (by omega), if_neg (by simp only [Nat.min_def]; split <;> omega)]
+  rfl
 
 /-! ## Sell -/
 
@@ -160,9 +173,13 @@ theorem reachable_invariant {vu vs : Nat} (h : Reachable vu vs) : vs ≤ I ∧ 2
     have := sell_accounting hs
     exact ⟨this.2.2.2.2 ih.1, sell_never_overdraws ih.2 hs⟩
 
-/-! ## What is NOT true: small buys can revert just above the floor -/
+/-! ## The small-buy revert, fixed
 
-/-- Buy 2 USDC, sell 1.979996 SOLA back: the curve sits one unit above `K`. -/
+Before `.min(net)`, this trace ended in a refused 0.5 USDC purchase: rounding `new_vs` down
+quoted the buyer one SOLA unit more than the USDC entering the curve. Now it goes through at
+exactly the floor price, premium 0. -/
+
+/-- Buy 2 USDC, sell 1.979996 SOLA back: the curve sits a unit above `K`. -/
 def afterTrace : Option (Nat × Nat) := do
   let b ← curveBuy I I K 2_000_000 100
   let s ← curveSell b.newVu b.newVs K I 1_979_996 100
@@ -170,11 +187,15 @@ def afterTrace : Option (Nat × Nat) := do
 
 theorem afterTrace_eq : afterTrace = some (1_000_000_000_002, 999_999_999_999) := by decide
 
-/-- From there a 0.5 USDC purchase fails (`Overflow`, the `net - sola_out` check): rounding
-    `new_vs` down hands the buyer one unit more SOLA than USDC. No value moves and the floor is
-    intact; the cost is that purchases below roughly `√K` base units (≈ 1 USDC) revert when the
-    price is within one rounding unit of the floor. -/
-theorem small_buy_reverts : curveBuy 1_000_000_000_002 999_999_999_999 K 500_000 100 = none := by
+/-- The curve's raw quote is one unit over the 495 000 USDC units that enter it … -/
+theorem small_buy_quote_over_net : solaOut 1_000_000_000_002 999_999_999_999 K 495_000 = some 495_001 := by
+  decide
+
+/-- … and the purchase now goes through at the floor price instead of reverting. -/
+theorem small_buy_goes_through :
+    curveBuy 1_000_000_000_002 999_999_999_999 K 500_000 100 =
+      some { fee := 5_000, solaOut := 495_000, premium := 0,
+             newVu := 1_000_000_495_002, newVs := 999_999_504_999 } := by
   decide
 
 end Soladrome

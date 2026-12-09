@@ -54,8 +54,9 @@ def curveBuy (vu vs k usdcIn feeBps : Nat) : Option CurveBuy :=
   let net := usdcIn - fee
   match solaOut vu vs k net with
   | none => none
-  | some out =>
-    if net < out then none else
+  | some quoted =>
+    -- `.min(net)`: rounding never hands the buyer more SOLA than USDC (floor price at worst).
+    let out := min quoted net
     let premium := net - out
     if U64 ≤ vu + net then none else
     if vs < out then none else

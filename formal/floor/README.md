@@ -20,6 +20,7 @@ For **every** input (any `vu`, `vs`, amount, fee), in `SoladromeFloor/Floor.lean
 | `buy_accounting` | A buy that succeeds splits the USDC exactly into fee + floor + premium; the buyer never gets a SOLA for less than 1 USDC; `vu + vs` rises by exactly the premium. |
 | `sell_accounting` | A sale that succeeds pays 1 USDC per SOLA from the floor vault; seller share + fee equal the premium the curve releases (the fee never touches the floor); `vu + vs` falls by exactly that premium; `vs` never goes above its start. |
 | `sell_never_overdraws` | A sale never takes `vu + vs` below `2·N`: it never asks the market reserve for more premium than was paid in (the curve-price case is AM-GM on `⌈K/vs⌉·vs ≥ N²`). |
+| `buy_not_refused_by_floor` | Once the curve quotes a price and the reserves fit in `u64`, the floor check never refuses the purchase. |
 | `reachable_invariant` | From `initialize`, any sequence of buys and sells keeps `vs ≤ N` and `vu + vs ≥ 2·N`. |
 
 With the two accounting lines, this is the CLAUDE.md invariant
@@ -28,13 +29,21 @@ With the two accounting lines, this is the CLAUDE.md invariant
 Mutation-checked: capping removed from the sell fee, or a sale paying one unit more than the
 curve, each break the build.
 
-## What is NOT true (and is proved not to be)
+## Found by the proofs, and fixed
 
-`small_buy_reverts`: buy 2 USDC, sell 1.979996 SOLA back, then a 0.5 USDC buy **reverts** with
-`Overflow`. Rounding `new_vs` down hands the buyer one unit more SOLA than USDC, and the
-`net − sola_out` check refuses it. No value moves and the floor holds; the cost is that buys
-below roughly √K base units (≈ 1 USDC) can revert while the price sits within a rounding unit
-of the floor. Severity: low (liveness of dust buys), not a funds issue.
+Writing `buy_accounting` against the original code turned up a trace (buy 2 USDC, sell
+1.979996 SOLA back, buy 0.5 USDC) where the last purchase **reverted** with `Overflow`:
+rounding `new_vs` down quoted the buyer one SOLA unit more than the USDC entering the curve,
+and the `net − sola_out` check refused it. Buys below roughly 1 USDC could revert while the
+price sat within a rounding unit of the floor. No value moved and the floor held (low,
+liveness only).
+
+Fixed in `curve_buy` by capping `sola_out` at `net`: the buyer gets exactly the floor price,
+premium 0, the mirror of the lift at the bottom of `curve_sell`. Proved:
+`buy_not_refused_by_floor` (the floor check never refuses a buy) and `small_buy_goes_through`
+(the same trace now settles). Rust regression tests in `math.rs`:
+`a_small_buy_just_above_the_floor_goes_through_at_the_floor_price`,
+`no_buy_is_refused_near_the_floor_and_none_pays_below_it`.
 
 ## What this does not cover
 
@@ -42,7 +51,7 @@ of the floor. Severity: low (liveness of dust buys), not a funds issue.
   were transcribed line for line (`SoladromeFloor/Model.lean` says how each Rust construct maps).
   CI pins the source the model was read against:
 
-  MODELLED_MATH_RS_SHA256=76dcfe4345cb786d80c882663f9db73dd4a6153cb944f5f4e71772b34b7790a5
+  MODELLED_MATH_RS_SHA256=51dbc10aee012d3d9bcdf36e1257b4b45ce7815bea1ffc18afae0a974be91e23
 
   When `math.rs` changes, the `lean-floor` job fails until someone re-reads the model against
   it and updates this hash.

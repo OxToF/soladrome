@@ -278,9 +278,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: math.rs still matches the modelled source
         run: |
-          expected=$(sed -n 's/^MODELLED_MATH_RS_SHA256=//p' formal/floor/README.md)
+          expected=$(sed -n 's/^[[:space:]]*MODELLED_MATH_RS_SHA256=//p' formal/floor/README.md)
           actual=$(sha256sum programs/soladrome/src/math.rs | cut -c1-64)
-          if [ "$expected" != "$actual" ]; then
+          if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
             echo "math.rs changed ($actual) since the Lean model was written against $expected."
             echo "Re-read formal/floor/SoladromeFloor/Model.lean against it, then update the hash."
             exit 1

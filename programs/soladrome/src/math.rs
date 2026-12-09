@@ -44,10 +44,14 @@ pub struct CurveBuy {
 pub fn curve_buy(vu: u64, vs: u64, k: u128, usdc_in: u64, fee_bps: u64) -> Result<CurveBuy> {
     let fee = ((usdc_in as u128) * (fee_bps as u128) / 10_000) as u64;
     let net = usdc_in.checked_sub(fee).ok_or(SoladromeError::Overflow)?;
-    let sola_out = sola_out(vu, vs, k, net)?;
-    // The curve never prices SOLA below the floor: `vs` only falls below its start through buys,
-    // so the average price of any purchase is at least 1 and `net >= sola_out`.
-    let premium = net.checked_sub(sola_out).ok_or(SoladromeError::Overflow)?;
+    // The curve never prices SOLA below the floor, but `new_vs` rounds DOWN, which hands the
+    // buyer the rounding unit: just above the floor (after sales, `vu · vs` sits up to a unit
+    // of `vs` above `k`) that unit can make `sola_out` exceed `net` by one, and a plain
+    // `net - sola_out` check then refused every buy under ~1 USDC (formal/floor,
+    // `small_buy_reverts`). Capped at `net` instead: the buyer gets exactly 1 SOLA per USDC,
+    // the floor price, premium 0 — the mirror of the lift at the bottom of `curve_sell`.
+    let sola_out = sola_out(vu, vs, k, net)?.min(net);
+    let premium = net - sola_out;
     Ok(CurveBuy {
         fee,
         sola_out,
@@ -344,6 +348,38 @@ mod tests {
             out < INIT_VIRTUAL_SOLA,
             "buy of u64::MAX emitted {out}, at or beyond the virtual side {INIT_VIRTUAL_SOLA}"
         );
+    }
+
+    /// formal/floor `small_buy_reverts`: buy 2 USDC, sell 1.979996 SOLA back, then buy 0.5 USDC.
+    /// Before the cap the last buy reverted (rounding gave one SOLA unit more than the USDC paid).
+    #[test]
+    fn a_small_buy_just_above_the_floor_goes_through_at_the_floor_price() {
+        let (vu0, vs0, k) = (INIT_VIRTUAL_USDC, INIT_VIRTUAL_SOLA, init_k());
+        let b = curve_buy(vu0, vs0, k, 2_000_000, 100).unwrap();
+        let s = curve_sell(b.new_vu, b.new_vs, k, vs0, 1_979_996, 100).unwrap();
+        assert_eq!((s.new_vu, s.new_vs), (1_000_000_000_002, 999_999_999_999));
+        // The uncapped quote is one unit over the USDC that enters the curve.
+        let net = 500_000 - 500_000 / 100;
+        assert_eq!(sola_out(s.new_vu, s.new_vs, k, net).unwrap(), net + 1);
+        let q = curve_buy(s.new_vu, s.new_vs, k, 500_000, 100).unwrap();
+        assert_eq!(q.sola_out, net);
+        assert_eq!(q.premium, 0);
+        assert_eq!(q.fee + q.sola_out + q.premium, 500_000);
+        assert_eq!(q.new_vu + q.new_vs, s.new_vu + s.new_vs);
+    }
+
+    /// Every buy of 1..=2 000 base units, from the start and from a curve a unit above `k`:
+    /// none refused, none ever below the floor price.
+    #[test]
+    fn no_buy_is_refused_near_the_floor_and_none_pays_below_it() {
+        let k = init_k();
+        for (vu, vs) in [(INIT_VIRTUAL_USDC, INIT_VIRTUAL_SOLA), (1_000_000_000_002, 999_999_999_999)] {
+            for usdc_in in 1..=2_000u64 {
+                let q = curve_buy(vu, vs, k, usdc_in, 100).unwrap();
+                assert!(q.sola_out <= usdc_in - q.fee);
+                assert_eq!(q.new_vu + q.new_vs, vu + vs + q.premium);
+            }
+        }
     }
 
     #[test]

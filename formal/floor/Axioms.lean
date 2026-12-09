@@ -5,4 +5,5 @@ import SoladromeFloor
 #print axioms Soladrome.sell_accounting
 #print axioms Soladrome.sell_never_overdraws
 #print axioms Soladrome.reachable_invariant
-#print axioms Soladrome.small_buy_reverts
+#print axioms Soladrome.buy_not_refused_by_floor
+#print axioms Soladrome.small_buy_goes_through
