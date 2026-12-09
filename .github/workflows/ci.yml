@@ -267,3 +267,33 @@ jobs:
         # under a green build. The glob is quoted so the shell hands it to node rather than
         # expanding it, which keeps that property on a runner with different shell options.
         run: node --import ./scripts/json-loader.mjs --test 'lib/*.test.mts'
+
+  # ── Lean proofs of the floor (formal/floor) ───────────────────────────────
+  # Kernel-checks the curve model and its theorems, refuses any `sorry`, and fails when
+  # math.rs changed without the model being re-read against it (formal/floor/README.md).
+  lean-floor:
+    name: Lean floor proofs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: math.rs still matches the modelled source
+        run: |
+          expected=$(sed -n 's/^MODELLED_MATH_RS_SHA256=//p' formal/floor/README.md)
+          actual=$(sha256sum programs/soladrome/src/math.rs | cut -c1-64)
+          if [ "$expected" != "$actual" ]; then
+            echo "math.rs changed ($actual) since the Lean model was written against $expected."
+            echo "Re-read formal/floor/SoladromeFloor/Model.lean against it, then update the hash."
+            exit 1
+          fi
+      - name: Install elan
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build and audit axioms
+        working-directory: formal/floor
+        run: |
+          lake build
+          # (`! grep` would not fail the step: bash -e ignores a negated command.)
+          if grep -rnE "sorry|native_decide|admit" SoladromeFloor; then exit 1; fi
+          lake env lean Axioms.lean | tee axioms.txt
+          if grep -q sorryAx axioms.txt; then exit 1; fi
